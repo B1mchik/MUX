@@ -188,11 +188,14 @@ session::handle_message
   // Parse JSON without throwing exceptions
   beast::error_code ec;
   json::value val = json::parse(raw, ec);
+  
   if (ec || !val.is_object())
     return send_error("invalid json");
 
   json::object const& obj = val.as_object();
+ 
   auto const* type_val = obj.if_contains("type");
+  
   if (!type_val || !type_val->is_string())
     return send_error("missing type");
 

@@ -10,7 +10,7 @@ shared_state::join
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = sessions_.find(usr);
     // Reject if a live session already holds this username
-    if (it != sessions_.end() && it->second.lock())
+    if (it != sessions_.end() && it->second.lock()) // .lock - check still alive object or no, if no - return weak_ptr
       return false;
 
     sessions_[usr] = s;

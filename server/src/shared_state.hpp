@@ -13,6 +13,7 @@ shared_state
   std::mutex mutex_;
   std::unordered_map<std::string, std::weak_ptr<session>> sessions_;
   std::unordered_map<std::string, std::string> pubkeys_; 
+
   public: 
     explicit 
     shared_state() = default; 
