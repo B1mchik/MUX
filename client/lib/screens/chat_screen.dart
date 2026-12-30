@@ -12,6 +12,8 @@ class ChatScreen extends StatefulWidget {
   final bool isPeerOnline;
   final bool showBackButton;
   final bool isEncrypted;
+  final String badgeLabel;
+  final VoidCallback? onBadgeTap;
   final VoidCallback? onBack;
   final void Function(String text) onSend;
 
@@ -24,6 +26,8 @@ class ChatScreen extends StatefulWidget {
     required this.onSend,
     this.showBackButton = false,
     this.isEncrypted = false,
+    this.badgeLabel = 'PLAINTEXT',
+    this.onBadgeTap,
     this.onBack,
   });
 
@@ -177,37 +181,44 @@ class _ChatScreenState extends State<ChatScreen> {
                   ],
                 ),
               ),
-              // Encryption status pill (flips green on Stage 4 E2EE)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: badgeColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: badgeColor.withValues(alpha: 0.4),
+              // Clickable encryption status pill (opens SHA-512 fingerprint)
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: widget.onBadgeTap,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      widget.isEncrypted
-                          ? Icons.lock_rounded
-                          : Icons.lock_open_rounded,
-                      size: 12,
-                      color: badgeColor,
+                  decoration: BoxDecoration(
+                    color: badgeColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: badgeColor.withValues(alpha: 0.4),
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      widget.isEncrypted ? 'E2EE' : 'PLAINTEXT',
-                      style: TextStyle(
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        widget.isEncrypted
+                            ? Icons.lock_rounded
+                            : Icons.lock_open_rounded,
+                        size: 12,
                         color: badgeColor,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.4,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      Text(
+                        widget.badgeLabel,
+                        style: TextStyle(
+                          color: badgeColor,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],

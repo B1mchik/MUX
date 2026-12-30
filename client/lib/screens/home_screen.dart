@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -6,6 +7,7 @@ import '../models/chat_folder.dart';
 import '../models/chat_message.dart';
 import '../models/user_info.dart';
 import '../models/user_profile.dart';
+import '../services/crypto_service.dart';
 import '../services/ws_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/folder_dialog.dart';
@@ -14,6 +16,7 @@ import 'chat_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final WsService ws;
+  final CryptoService crypto;
   final String me;
   final List<UserInfo> initialUsers;
   final VoidCallback onLogout;
@@ -21,6 +24,7 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.ws,
+    required this.crypto,
     required this.me,
     required this.initialUsers,
     required this.onLogout,
@@ -71,28 +75,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
     _messagesSub = widget.ws.messages.listen((msg) {
       if (!mounted) return;
-      final peer = msg.from == widget.me ? msg.to : msg.from;
-      setState(() {
-        _conversations.putIfAbsent(peer, () => []).add(msg);
-        if (_selectedPeer != peer) {
-          _unread[peer] = (_unread[peer] ?? 0) + 1;
-        }
-      });
+      _handleIncoming(msg);
     });
 
     _errorsSub = widget.ws.errors.listen((reason) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            backgroundColor: MuxColors.surfaceElevated,
-            content: Text(
-              reason,
-              style: const TextStyle(color: MuxColors.error),
-            ),
-          ),
-        );
+      _showError(reason);
     });
 
     _connectedSub = widget.ws.connected.listen((ok) {
@@ -108,6 +96,69 @@ class _HomeScreenState extends State<HomeScreen> {
     _errorsSub?.cancel();
     _connectedSub?.cancel();
     super.dispose();
+  }
+
+  void _showError(String reason) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          backgroundColor: MuxColors.surfaceElevated,
+          content: Text(
+            reason,
+            style: const TextStyle(color: MuxColors.error),
+          ),
+        ),
+      );
+  }
+
+  // Only show green E2EE lock for a real 56-byte X448 public key
+  bool _hasValidX448Key(String pubkeyB64) {
+    if (pubkeyB64.isEmpty) return false;
+    try {
+      return base64Decode(pubkeyB64).length == CryptoService.x448KeyLen;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _handleIncoming(ChatMessage msg) {
+    final peer = msg.from == widget.me ? msg.to : msg.from;
+    final senderPub = _peerInfo(msg.from).pubkey;
+
+    String text;
+    if (!_hasValidX448Key(senderPub)) {
+      text = '⚠ Нет валидного X448-ключа отправителя';
+    } else {
+      try {
+        final dec = widget.crypto.decryptBytes(
+          envelopeB64: msg.payload,
+          peerPubB64: senderPub,
+          from: msg.from,
+          to: msg.to,
+        );
+        text = dec.kind == MuxContentKind.text
+            ? utf8.decode(dec.data)
+            : '[Медиа подключим на Этапе 5]';
+      } catch (e) {
+        text = '⚠ Ошибка проверки/расшифровки ($e)';
+      }
+    }
+
+    final clean = ChatMessage(
+      id: msg.id,
+      from: msg.from,
+      to: msg.to,
+      ts: msg.ts,
+      payload: text,
+    );
+
+    setState(() {
+      _conversations.putIfAbsent(peer, () => []).add(clean);
+      if (_selectedPeer != peer) {
+        _unread[peer] = (_unread[peer] ?? 0) + 1;
+      }
+    });
   }
 
   List<ChatFolder> get _allFolders => [
@@ -165,18 +216,101 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _sendMessage(String peer, String text) {
+    final peerPub = _peerInfo(peer).pubkey;
+    if (!_hasValidX448Key(peerPub)) {
+      _showError('Нет валидного X448-ключа для $peer — отправка отменена');
+      return;
+    }
+
+    final String envelope;
+    try {
+      envelope = widget.crypto.encryptText(
+        text: text,
+        peerPubB64: peerPub,
+        from: widget.me,
+        to: peer,
+      );
+    } catch (e) {
+      _showError('Ошибка шифрования: $e');
+      return;
+    }
+
     final now = DateTime.now();
-    final msg = ChatMessage(
-      id: '${now.microsecondsSinceEpoch}',
-      from: widget.me,
-      to: peer,
-      ts: now.millisecondsSinceEpoch,
-      payload: text,
-    );
+    final id = '${now.microsecondsSinceEpoch}';
+    final ts = now.millisecondsSinceEpoch;
+
+    // Show plaintext locally, send ONLY X448/AES-256-CTR/HMAC-SHA512 envelope
     setState(() {
-      _conversations.putIfAbsent(peer, () => []).add(msg);
+      _conversations.putIfAbsent(peer, () => []).add(
+            ChatMessage(
+              id: id,
+              from: widget.me,
+              to: peer,
+              ts: ts,
+              payload: text,
+            ),
+          );
     });
-    widget.ws.sendMessage(msg);
+    widget.ws.sendMessage(
+      ChatMessage(
+        id: id,
+        from: widget.me,
+        to: peer,
+        ts: ts,
+        payload: envelope,
+      ),
+    );
+  }
+
+  void _showFingerprint(UserInfo peer) {
+    if (!_hasValidX448Key(peer.pubkey)) return;
+    final String fp;
+    try {
+      fp = widget.crypto.fingerprint(peer.pubkey);
+    } catch (e) {
+      _showError('Не удалось вычислить fingerprint: $e');
+      return;
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: MuxColors.surface,
+        title: Text('E2EE • ${peer.user}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'X448 (224-bit) • HKDF-SHA512 • AES-256-CTR • HMAC-SHA512',
+              style: TextStyle(color: MuxColors.textMuted, fontSize: 11.5),
+            ),
+            const SizedBox(height: 14),
+            SelectableText(
+              fp,
+              style: const TextStyle(
+                color: MuxColors.success,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+                fontFamily: 'monospace',
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'SHA-512 от обоих ключей (256 бит). Сверь у собеседника — защита от MITM.',
+              style: TextStyle(color: MuxColors.textMuted, fontSize: 12),
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Ок'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openProfileDialog() async {
@@ -278,7 +412,6 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         children: [
           const SizedBox(height: 10),
-          // Brand mark / profile button
           Tooltip(
             message: 'Профиль ($_myDisplayName)',
             child: InkWell(
@@ -302,8 +435,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 6),
               children: [
-                for (final folder in folders)
-                  _buildRailItem(folder),
+                for (final folder in folders) _buildRailItem(folder),
                 const SizedBox(height: 4),
                 Tooltip(
                   message: 'Новая папка',
@@ -520,7 +652,6 @@ class _HomeScreenState extends State<HomeScreen> {
       color: MuxColors.surface,
       child: Column(
         children: [
-          // Sidebar header
           Container(
             height: 58,
             padding: EdgeInsets.symmetric(horizontal: collapsed ? 8 : 12),
@@ -618,7 +749,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           padding: const EdgeInsets.all(20),
                           child: Text(
                             _activeFolder.id == ChatFolder.groups.id
-                                ? 'Группы добавим в Блоке 3.6'
+                                ? 'Группы добавим позже'
                                 : 'В этой папке пока пусто',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
@@ -629,8 +760,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ))
                 : ListView.builder(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: collapsed ? 8 : 8,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
                       vertical: 8,
                     ),
                     itemCount: contacts.length,
@@ -886,12 +1017,18 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
+    final info = _peerInfo(peer);
+    final validKey = _hasValidX448Key(info.pubkey);
+
     return ChatScreen(
       key: ValueKey(peer),
-      peer: _peerInfo(peer),
+      peer: info,
       me: widget.me,
       messages: _conversations[peer] ?? const [],
       isPeerOnline: _isOnline(peer),
+      isEncrypted: validKey,
+      badgeLabel: validKey ? 'E2EE • X448' : 'PLAINTEXT',
+      onBadgeTap: validKey ? () => _showFingerprint(info) : null,
       showBackButton: showBackButton,
       onBack: () => setState(() => _selectedPeer = null),
       onSend: (text) => _sendMessage(peer, text),

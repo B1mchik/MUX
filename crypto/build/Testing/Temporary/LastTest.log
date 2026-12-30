@@ -1,0 +1,29 @@
+Start testing: Dec 30 18:14 MSK
+----------------------------------------------------------
+1/1 Testing: crypto_test
+1/1 Test: crypto_test
+Command: "/home/b1mka/mux/crypto/build/crypto_test"
+Directory: /home/b1mka/mux/crypto/build
+"crypto_test" start time: Dec 30 18:14 MSK
+Output:
+----------------------------------------------------------
+[OK] 1. X448 keygen & symmetry
+[OK] 2. Low-order zero point rejected
+[OK] 3. Round-trip & per-message randomness
+[OK] 4. Bit-flip rejected on ALL 172 envelope bytes
+[OK] 5. Wrong key rejected
+[OK] 6. AAD replay / sender spoofing rejected
+[OK] 7. Empty payload & short-buffer checks
+[OK] 8. Large binary payload (2 MiB multi-chunk)
+[OK] 9. SHA-512 fingerprint symmetry
+
+ALL 9 CRYPTO SECURITY TESTS PASSED!
+<end of output>
+Test time =   0.10 sec
+----------------------------------------------------------
+Test Passed.
+"crypto_test" end time: Dec 30 18:14 MSK
+"crypto_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 30 18:14 MSK

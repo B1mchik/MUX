@@ -1,5 +1,6 @@
 import 'screens/home_screen.dart';
 import 'package:flutter/material.dart';
+import 'services/crypto_service.dart';
 
 import 'models/user_info.dart';
 import 'screens/login_screen.dart';
@@ -19,12 +20,14 @@ class MuxApp extends StatefulWidget {
 
 class _MuxAppState extends State<MuxApp> {
   final _ws = WsService();
+  final _crypto = CryptoService();
   String? _me;
   List<UserInfo> _initialUsers = const [];
 
   @override
   void dispose() {
     _ws.dispose();
+    _crypto.clear();
     super.dispose();
   }
 
@@ -35,6 +38,7 @@ class _MuxAppState extends State<MuxApp> {
       _me = null;
       _initialUsers = const [];
     });
+    _crypto.clear();
   }
 
   @override
@@ -49,6 +53,7 @@ class _MuxAppState extends State<MuxApp> {
             ? LoginScreen(
                 key: const ValueKey('login'),
                 ws: _ws,
+                crypto: _crypto,
                 onLoggedIn: (username, initialUsers) {
                   setState(() {
                     _me = username;
@@ -59,6 +64,7 @@ class _MuxAppState extends State<MuxApp> {
              : HomeScreen(
                 key: const ValueKey('home'),
                 ws: _ws,
+                crypto: _crypto,
                 me: _me!,
                 initialUsers: _initialUsers,
                 onLogout: _logout,

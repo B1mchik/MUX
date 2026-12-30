@@ -1,0 +1,6 @@
+# ninja log v7
+1	58	1798643686744815419	CMakeFiles/mux_crypto.dir/mux_crypto.c.o	4caf78a20421c3ea
+1	70	1798643686745516696	CMakeFiles/crypto_test.dir/tests/crypto_test.c.o	35d2e2a61688d99
+1	76	1798643686745749318	CMakeFiles/crypto_test.dir/mux_crypto.c.o	3f44eb6975b993f7
+58	89	1798643686802927564	libmux_crypto.so	d7626c44b6875156
+76	127	1798643686819814819	crypto_test	2c64202b7dbd1839

@@ -5,15 +5,19 @@ import 'package:flutter/material.dart';
 import '../models/user_info.dart';
 import '../services/ws_service.dart';
 import '../theme/app_theme.dart';
+import '../services/crypto_service.dart';
+
 
 class LoginScreen extends StatefulWidget {
   final WsService ws;
   final void Function(String username, List<UserInfo> initialUsers) onLoggedIn;
+  final CryptoService crypto;
 
   const LoginScreen({
     super.key,
     required this.ws,
     required this.onLoggedIn,
+    required this.crypto
   });
 
   @override
@@ -100,7 +104,8 @@ class _LoginScreenState extends State<LoginScreen>
     });
 
     try {
-      await widget.ws.connect(url, nick);
+      final pubkey = widget.crypto.generateKeyPair();
+      await widget.ws.connect(url, nick, pubkey: pubkey);
     } catch (e) {
       if (!mounted) return;
       setState(() {
