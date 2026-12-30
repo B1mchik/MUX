@@ -9,7 +9,8 @@ import 'package:ffi/ffi.dart';
 enum MuxContentKind {
   text(0x01),
   image(0x02),
-  voice(0x03);
+  voice(0x03),
+  videoNote(0x04);
 
   final int byte;
   const MuxContentKind(this.byte);
@@ -19,6 +20,7 @@ enum MuxContentKind {
       0x01 => MuxContentKind.text,
       0x02 => MuxContentKind.image,
       0x03 => MuxContentKind.voice,
+      0x04 => MuxContentKind.videoNote,
       _ => throw FormatException('Unknown content kind: $b'),
     };
   }
@@ -36,15 +38,15 @@ typedef _KeygenNative = Int32 Function(Pointer<Uint8>, Pointer<Uint8>);
 typedef _KeygenDart = int Function(Pointer<Uint8>, Pointer<Uint8>);
 
 typedef _CryptNative = Int32 Function(
-  Pointer<Uint8>, // my_priv
-  Pointer<Uint8>, // peer_pub
-  Pointer<Uint8>, // aad
-  Size,           // aad_len
-  Pointer<Uint8>, // in (plaintext or envelope)
-  Size,           // in_len
-  Pointer<Uint8>, // out
-  Size,           // out_cap
-  Pointer<Size>,  // out_len
+  Pointer<Uint8>,
+  Pointer<Uint8>,
+  Pointer<Uint8>,
+  Size,
+  Pointer<Uint8>,
+  Size,
+  Pointer<Uint8>,
+  Size,
+  Pointer<Size>,
 );
 typedef _CryptDart = int Function(
   Pointer<Uint8>,
@@ -107,8 +109,12 @@ class CryptoService {
       return DynamicLibrary.open('$home/mux/crypto/build/libmux_crypto.so');
     }
     if (Platform.isAndroid) return DynamicLibrary.open('libmux_crypto.so');
-    if (Platform.isWindows) return DynamicLibrary.open('mux_crypto.dll');
-    throw UnsupportedError('Unsupported platform for libmux_crypto');
+    if (Platform.isWindows) {
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      final nextToExe = '$exeDir\\mux_crypto.dll';
+      if (File(nextToExe).existsSync()) return DynamicLibrary.open(nextToExe);
+      return DynamicLibrary.open('mux_crypto.dll');
+    }    throw UnsupportedError('Unsupported platform for libmux_crypto');
   }
 
   void _ensureLoaded() {
@@ -139,7 +145,6 @@ class CryptoService {
         calloc.free(privPtr);
         throw StateError('mux_x448_keygen failed: $rc');
       }
-      // Copy public key into Dart heap; keep private key in native heap
       final pubCopy = Uint8List.fromList(pubPtr.asTypedList(x448KeyLen));
       _privPtr = privPtr;
       _pubBytes = pubCopy;
@@ -167,7 +172,6 @@ class CryptoService {
   Uint8List _buildAad(String from, String to) =>
       Uint8List.fromList(utf8.encode('v1|$from|$to'));
 
-  /// Encrypt arbitrary binary payload + hidden 1-byte content kind.
   String encryptBytes({
     required MuxContentKind kind,
     required Uint8List data,
@@ -184,12 +188,12 @@ class CryptoService {
     final peerPub = _decodePeerPub(peerPubB64);
     final aad = _buildAad(from, to);
 
-    // Prepend 1-byte kind inside plaintext so server can't distinguish text/image/voice
     final innerLen = 1 + data.length;
     final outCap = envelopeOverhead + innerLen;
 
     final peerPtr = calloc<Uint8>(x448KeyLen);
-    final aadPtr = aad.isEmpty ? nullptr.cast<Uint8>() : calloc<Uint8>(aad.length);
+    final aadPtr =
+        aad.isEmpty ? nullptr.cast<Uint8>() : calloc<Uint8>(aad.length);
     final ptPtr = calloc<Uint8>(innerLen);
     final outPtr = calloc<Uint8>(outCap);
     final outLenPtr = calloc<Size>();
@@ -219,7 +223,6 @@ class CryptoService {
         throw StateError('mux_encrypt failed: $rc');
       }
 
-      // Copy out of native memory BEFORE finally frees outPtr!
       final envBytes = Uint8List.fromList(outPtr.asTypedList(outLenPtr.value));
       return base64Encode(envBytes);
     } finally {
@@ -232,7 +235,6 @@ class CryptoService {
     }
   }
 
-  /// Verify HMAC-SHA512 + AAD (inside C/OpenSSL) and decrypt binary payload.
   MuxDecryptedPayload decryptBytes({
     required String envelopeB64,
     required String peerPubB64,
@@ -254,7 +256,8 @@ class CryptoService {
 
     final outCap = envBytes.length - envelopeOverhead;
     final peerPtr = calloc<Uint8>(x448KeyLen);
-    final aadPtr = aad.isEmpty ? nullptr.cast<Uint8>() : calloc<Uint8>(aad.length);
+    final aadPtr =
+        aad.isEmpty ? nullptr.cast<Uint8>() : calloc<Uint8>(aad.length);
     final envPtr = calloc<Uint8>(envBytes.length);
     final outPtr = calloc<Uint8>(outCap);
     final outLenPtr = calloc<Size>();
@@ -315,7 +318,6 @@ class CryptoService {
     );
   }
 
-  /// Symmetric 256-bit visual fingerprint from SHA-512 over sorted X448 keys.
   String fingerprint(String peerPubB64) {
     _ensureLoaded();
     final myPub = _pubBytes;
@@ -335,7 +337,6 @@ class CryptoService {
         throw StateError('mux_fingerprint_sha512 failed: $rc');
       }
 
-      // First 32 bytes (256 bits) formatted as 4 lines of 4 hex groups
       final hex = fpPtr
           .asTypedList(32)
           .map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase())

@@ -1,5 +1,0 @@
-/home/b1mka/mux/crypto/build/CMakeFiles/mux_crypto.dir
-/home/b1mka/mux/crypto/build/CMakeFiles/crypto_test.dir
-/home/b1mka/mux/crypto/build/CMakeFiles/test.dir
-/home/b1mka/mux/crypto/build/CMakeFiles/edit_cache.dir
-/home/b1mka/mux/crypto/build/CMakeFiles/rebuild_cache.dir

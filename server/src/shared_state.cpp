@@ -15,6 +15,7 @@ shared_state::join
 
     sessions_[usr] = s;
     pubkeys_[usr] = pubkey;
+    profiles_[usr] = json::object{};
   }
   broadcast_users();
   return true;
@@ -31,6 +32,7 @@ shared_state::leave
     {
       sessions_.erase(it);
       pubkeys_.erase(usr);
+      profiles_.erase(usr);
       removed = true;
     }
   }
@@ -76,7 +78,14 @@ shared_state::broadcast
 void
 shared_state::broadcast_users()
 {
-  std::vector<std::pair<std::string, std::string>> users;
+  struct user_snapshot
+  {
+    std::string user;
+    std::string pubkey;
+    json::object profile;
+  };
+
+  std::vector<user_snapshot> users;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     users.reserve(sessions_.size());
@@ -92,24 +101,57 @@ shared_state::broadcast_users()
       if (pk_it != pubkeys_.end())
         pubkey = pk_it->second;
 
-      users.emplace_back(el.first, std::move(pubkey));
+      json::object profile;
+      auto pr_it = profiles_.find(el.first);
+      if (pr_it != profiles_.end())
+        profile = pr_it->second;
+
+      users.push_back({el.first, std::move(pubkey), std::move(profile)});
     }
   }
 
   // Build and serialize JSON outside the mutex
   json::array list;
   list.reserve(users.size());
-  for (auto const& u : users)
+  for (auto& u : users)
   {
     json::object entry;
-    entry["user"] = u.first;
-    entry["pubkey"] = u.second;
+    entry["user"] = std::move(u.user);
+    entry["pubkey"] = std::move(u.pubkey);
+    entry["profile"] = std::move(u.profile);
     list.push_back(std::move(entry));
   }
 
   json::object obj;
   obj["type"] = "users";
   obj["list"] = std::move(list);
+
+  auto msg = std::make_shared<std::string const>(json::serialize(obj));
+  broadcast(msg);
+}
+
+
+void
+shared_state::update_profile
+(std::string const& usr, json::object profile)
+{
+  bool ok = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = sessions_.find(usr);
+    if (it != sessions_.end() && !it->second.expired())
+    {
+      profiles_[usr] = profile;
+      ok = true;
+    }
+  }
+  if (!ok)
+    return;
+
+  json::object obj;
+  obj["type"] = "profile";
+  obj["user"] = usr;
+  obj["profile"] = std::move(profile);
 
   auto msg = std::make_shared<std::string const>(json::serialize(obj));
   broadcast(msg);

@@ -13,11 +13,16 @@ shared_state
   std::mutex mutex_;
   std::unordered_map<std::string, std::weak_ptr<session>> sessions_;
   std::unordered_map<std::string, std::string> pubkeys_; 
+  std::unordered_map<std::string, json::object> profiles_;
 
   public: 
     explicit 
     shared_state() = default; 
     
+    void
+    update_profile
+    (std::string const& usr, json::object profile);
+
 
     bool 
     join

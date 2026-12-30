@@ -1,0 +1,140 @@
+name: Build mux v1.0
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Cache OpenSSL for Android
+        id: cache-openssl
+        uses: actions/cache@v4
+        with:
+          path: .cache/openssl-android
+          key: openssl-3.4.1-android-api24-v1
+
+      - name: Locate Android NDK
+        id: ndk
+        run: |
+          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$NDK_DIR" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" >/dev/null
+            NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)
+          fi
+          echo "dir=$NDK_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Build OpenSSL 3 static for Android (arm64 & armv7)
+        if: steps.cache-openssl.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .cache/openssl-android /tmp/ossl-src
+          curl -fsSL https://github.com/openssl/openssl/releases/download/openssl-3.4.1/openssl-3.4.1.tar.gz -o /tmp/openssl.tar.gz
+          tar -xzf /tmp/openssl.tar.gz -C /tmp/ossl-src --strip-components=1
+
+          export ANDROID_NDK_ROOT="${{ steps.ndk.outputs.dir }}"
+          export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+
+          cp -r /tmp/ossl-src /tmp/ossl-arm64
+          cd /tmp/ossl-arm64
+          ./Configure android-arm64 -D__ANDROID_API__=24 no-shared no-apps no-docs no-tests \
+            --prefix="$GITHUB_WORKSPACE/.cache/openssl-android/arm64-v8a"
+          make -j"$(nproc)" build_libs
+          make install_dev
+
+          cp -r /tmp/ossl-src /tmp/ossl-arm32
+          cd /tmp/ossl-arm32
+          ./Configure android-arm -D__ANDROID_API__=24 no-shared no-apps no-docs no-tests \
+            --prefix="$GITHUB_WORKSPACE/.cache/openssl-android/armeabi-v7a"
+          make -j"$(nproc)" build_libs
+          make install_dev
+
+      - name: Build libmux_crypto.so for Android
+        run: |
+          NDK_BIN="${{ steps.ndk.outputs.dir }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          # arm64-v8a
+          OUT64="$GITHUB_WORKSPACE/.cache/openssl-android/arm64-v8a"
+          LIB64=$(find "$OUT64" -name libcrypto.a | head -n 1)
+          mkdir -p client/android/app/src/main/jniLibs/arm64-v8a
+          "$NDK_BIN/aarch64-linux-android24-clang" \
+            -shared -fPIC -O2 -std=c11 \
+            -I"$OUT64/include" \
+            crypto/mux_crypto.c "$LIB64" \
+            -ldl -Wl,-soname,libmux_crypto.so -Wl,-z,max-page-size=16384 \
+            -o client/android/app/src/main/jniLibs/arm64-v8a/libmux_crypto.so
+
+          # armeabi-v7a
+          OUT32="$GITHUB_WORKSPACE/.cache/openssl-android/armeabi-v7a"
+          LIB32=$(find "$OUT32" -name libcrypto.a | head -n 1)
+          mkdir -p client/android/app/src/main/jniLibs/armeabi-v7a
+          "$NDK_BIN/armv7a-linux-androideabi24-clang" \
+            -shared -fPIC -O2 -std=c11 \
+            -I"$OUT32/include" \
+            crypto/mux_crypto.c "$LIB32" \
+            -ldl -Wl,-soname,libmux_crypto.so -Wl,-z,max-page-size=16384 \
+            -o client/android/app/src/main/jniLibs/armeabi-v7a/libmux_crypto.so
+
+      - name: Build Android APK
+        working-directory: client
+        run: |
+          flutter pub get
+          flutter build apk --release
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mux-android-apk
+          path: client/build/app/outputs/flutter-apk/app-release.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build mux_crypto.dll
+        shell: pwsh
+        run: |
+          cmake -S crypto -B crypto/build -DMUX_ENABLE_TESTS=OFF -DOPENSSL_ROOT_DIR="C:/Program Files/OpenSSL-Win64"
+          cmake --build crypto/build --config Release
+
+      - name: Build Flutter Windows
+        working-directory: client
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter pub get
+          flutter build windows --release
+
+      - name: Package Windows ZIP
+        shell: pwsh
+        run: |
+          $out = "client/build/windows/x64/runner/Release"
+          Copy-Item "crypto/build/Release/mux_crypto.dll" "$out/"
+          Get-ChildItem "C:/Program Files/OpenSSL-Win64/bin/libcrypto*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination "$out/"
+          Compress-Archive -Path "$out/*" -DestinationPath "mux-windows-x64.zip"
+
+      - name: Upload Windows ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: mux-windows-x64
+          path: mux-windows-x64.zip

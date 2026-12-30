@@ -38,6 +38,12 @@ dependencies:
   web_socket_channel: ^3.0.3
   cryptography: ^2.9.0
   ffi: ^2.2.0
+  file_picker: ^13.6.3
+  record: ^7.2.0
+  audioplayers: ^6.8.1
+  path_provider: ^2.1.7
+  camera: ^0.12.2
+  video_player: ^2.14.1
 
 dev_dependencies:
   flutter_test:

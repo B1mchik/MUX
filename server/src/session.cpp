@@ -54,6 +54,8 @@ session::on_run()
       websocket::stream_base::timeout::suggested(
         beast::role_type::server
   ));
+  
+  ws.read_message_max(16u * 1024u * 1024u);
 
   // Set a decorator to change the Server of the handshake
   ws.set_option(
@@ -123,8 +125,10 @@ session::on_read
   std::string text = beast::buffers_to_string(buffer_.data());
   buffer_.consume(buffer_.size()); // clearing buffer
 
-  std::cout << text << '\n';
-
+  if (text.size() <= 512)
+    std::cout << text << '\n';
+  else
+    std::cout << "[" << user_id << "] payload " << text.size() << " bytes\n";
   if (ws.got_text())
     handle_message(text);
 
@@ -266,7 +270,23 @@ session::handle_message
 
     return;
   }
+  if (type == "update_profile")
+  {
+    if (user_id.empty())
+      return send_error("register first");
 
+    auto const* prof_val = obj.if_contains("profile");
+    if (!prof_val || !prof_val->is_object())
+      return send_error("missing profile");
+
+    // Protect server RAM from oversized profile payloads (512 KiB cap)
+    std::string serialized = json::serialize(prof_val->as_object());
+    if (serialized.size() > 512u * 1024u)
+      return send_error("profile too large");
+
+    state_->update_profile(user_id, prof_val->as_object());
+    return;
+  }
   send_error("unknown type");
 }
 

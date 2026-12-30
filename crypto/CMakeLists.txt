@@ -14,9 +14,13 @@ add_library(mux_crypto SHARED
 
 target_include_directories(mux_crypto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mux_crypto PRIVATE OpenSSL::Crypto)
-target_compile_options(mux_crypto PRIVATE
-    -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes
-)
+if(MSVC)
+    target_compile_options(mux_crypto PRIVATE /W4)
+else()
+    target_compile_options(mux_crypto PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wstrict-prototypes
+    )
+endif()
 
 option(MUX_ENABLE_TESTS "Build crypto unit tests with ASan/UBSan" ON)
 if(MUX_ENABLE_TESTS)
