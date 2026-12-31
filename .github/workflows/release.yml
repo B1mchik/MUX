@@ -110,7 +110,15 @@ jobs:
         with:
           channel: stable
           cache: true
-
+          
+      - name: Install OpenSSL
+        shell: pwsh
+        run: |
+          choco install openssl -y --no-progress
+          if (-not (Test-Path "C:\Program Files\OpenSSL-Win64\include\openssl\ssl.h")) {
+            Write-Error "OpenSSL headers not found"
+            exit 1
+          }
       - name: Build mux_crypto.dll
         shell: pwsh
         run: |
