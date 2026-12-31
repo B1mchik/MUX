@@ -115,14 +115,14 @@ jobs:
         shell: pwsh
         run: |
           choco install openssl -y --no-progress
-          if (-not (Test-Path "C:\Program Files\OpenSSL-Win64\include\openssl\ssl.h")) {
+          if (-not (Test-Path "C:\Program Files\OpenSSL\include\openssl\ssl.h")) {
             Write-Error "OpenSSL headers not found"
             exit 1
           }
       - name: Build mux_crypto.dll
         shell: pwsh
         run: |
-          cmake -S crypto -B crypto/build -DMUX_ENABLE_TESTS=OFF -DOPENSSL_ROOT_DIR="C:/Program Files/OpenSSL-Win64"
+          cmake -S crypto -B crypto/build -DMUX_ENABLE_TESTS=OFF -DOPENSSL_ROOT_DIR="C:/Program Files/OpenSSL"
           cmake --build crypto/build --config Release
 
       - name: Build Flutter Windows
